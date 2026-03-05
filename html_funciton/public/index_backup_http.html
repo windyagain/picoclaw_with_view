@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html>
+<head>
+
+<meta charset="UTF-8">
+
+<title>PicoClaw Chat (HTTP Backup)</title>
+
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/highlight.js/lib/common.min.js"></script>
+
+<link rel="stylesheet"
+href="https://cdn.jsdelivr.net/npm/highlight.js/styles/github-dark.css">
+
+<style>
+
+body{
+margin:0;
+font-family:system-ui;
+background:#0f172a;
+color:white;
+display:flex;
+height:100vh;
+}
+
+#sidebar{
+width:260px;
+background:#020617;
+padding:10px;
+overflow:auto;
+}
+
+#chatlist div{
+padding:10px;
+cursor:pointer;
+border-radius:6px;
+}
+
+#chatlist div:hover{
+background:#1e293b;
+}
+
+#main{
+flex:1;
+display:flex;
+flex-direction:column;
+}
+
+#messages{
+flex:1;
+overflow:auto;
+padding:20px;
+}
+
+.msg{
+margin-bottom:18px;
+max-width:800px;
+}
+
+.user{
+text-align:right;
+}
+
+.bubble{
+display:inline-block;
+padding:12px;
+border-radius:10px;
+background:#1e293b;
+}
+
+.user .bubble{
+background:#2563eb;
+}
+
+#inputbar{
+display:flex;
+padding:10px;
+background:#020617;
+}
+
+input{
+flex:1;
+padding:12px;
+background:#1e293b;
+border:none;
+color:white;
+border-radius:6px;
+}
+
+button{
+margin-left:10px;
+padding:10px 16px;
+background:#3b82f6;
+border:none;
+color:white;
+border-radius:6px;
+cursor:pointer;
+}
+
+</style>
+
+</head>
+
+<body>
+
+<div id="sidebar">
+
+<button onclick="newChat()">+ New Chat</button>
+
+<p style="margin:10px 0 0; font-size:12px; color:#94a3b8;">
+  HTTP /api/chat 直连备份页面
+</p>
+
+<div id="chatlist"></div>
+
+</div>
+
+<div id="main">
+
+<div id="messages"></div>
+
+<div id="inputbar">
+
+<input id="input" placeholder="Ask something...">
+
+<button onclick="send()">Send</button>
+
+</div>
+
+</div>
+
+<script>
+
+let sessions = JSON.parse(localStorage.getItem("sessions")||"{}")
+
+let current = null
+
+function save(){
+localStorage.setItem("sessions",JSON.stringify(sessions))
+}
+
+function newChat(){
+
+const id="session_"+Date.now()
+
+sessions[id]={messages:[]}
+
+current=id
+
+save()
+
+renderList()
+renderChat()
+
+}
+
+function renderList(){
+
+const list=document.getElementById("chatlist")
+
+list.innerHTML=""
+
+for(const id in sessions){
+
+const d=document.createElement("div")
+
+d.innerText=id
+
+d.onclick=()=>{
+current=id
+renderChat()
+}
+
+list.appendChild(d)
+
+}
+
+}
+
+function renderChat(){
+
+const box=document.getElementById("messages")
+
+box.innerHTML=""
+
+if(!current||!sessions[current])return
+
+const msgs=sessions[current].messages
+
+msgs.forEach(m=>{
+
+const div=document.createElement("div")
+
+div.className="msg "+m.role
+
+const bubble=document.createElement("div")
+
+bubble.className="bubble"
+
+bubble.innerHTML=marked.parse(m.content)
+
+div.appendChild(bubble)
+
+box.appendChild(div)
+
+})
+
+box.scrollTop=box.scrollHeight
+
+if(window.hljs){
+box.querySelectorAll("pre code").forEach(block=>{
+window.hljs.highlightElement(block)
+})
+}
+
+}
+
+async function send(){
+
+const input=document.getElementById("input")
+
+const text=input.value.trim()
+
+if(!text)return
+
+if(!current||!sessions[current]){
+const keys=Object.keys(sessions)
+if(keys.length){
+current=keys[0]
+}else{
+newChat()
+}
+}
+
+input.value=""
+
+sessions[current].messages.push({role:"user",content:text})
+
+renderChat()
+
+try{
+
+const r=await fetch("/api/chat",{
+
+method:"POST",
+
+headers:{"Content-Type":"application/json"},
+
+body:JSON.stringify({
+
+text:text,
+
+session_id:current
+
+})
+
+})
+
+if(!r.ok)throw new Error("HTTP "+r.status)
+
+const data=await r.json()
+
+sessions[current].messages.push({
+
+role:"assistant",
+
+content:data.answer||data.message||""
+
+})
+
+}catch(e){
+
+sessions[current].messages.push({
+
+role:"assistant",
+
+content:"**[Error]** 無法連線到伺服器："+e.message
+
+})
+
+}
+
+save()
+
+renderChat()
+
+}
+
+document.getElementById("input").addEventListener("keydown",e=>{
+if(e.key==="Enter")send()
+})
+
+if(Object.keys(sessions).length===0){
+newChat()
+}else{
+current=Object.keys(sessions)[0]
+renderList()
+renderChat()
+}
+
+</script>
+
+</body>
+</html>
+

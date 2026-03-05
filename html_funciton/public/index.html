@@ -1,0 +1,1556 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8" />
+  <title>PicoClaw Chat · WebSocket</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/highlight.js/lib/common.min.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js/styles/github.css" />
+
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --bg-body: #f5f5f3;
+      --bg-sidebar: #faf9f7;
+      --bg-elevated: #ffffff;
+      --bg-elevated-soft: #f3f2ef;
+      --bg-message-user: #2563eb;
+      --bg-message-assistant: #f7f7fb;
+      --bg-input: #ffffff;
+      --border-subtle: #e5e5e0;
+      --border-strong: #d4d4cf;
+      --accent: #2563eb;
+      --accent-soft: rgba(37, 99, 235, 0.06);
+      --accent-strong: #1d4ed8;
+      --danger: #dc4b41;
+      --text-primary: #111827;
+      --text-secondary: #4b5563;
+      --text-muted: #9ca3af;
+      --radius-lg: 18px;
+      --radius-md: 12px;
+    }
+
+    body {
+      margin: 0;
+      height: 100vh;
+      display: flex;
+      background: #f6f4f0;
+      color: var(--text-primary);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+      overflow: hidden;
+    }
+
+    .layout {
+      display: flex;
+      width: 100%;
+      margin: 0;
+      border-radius: 0;
+      border: none;
+      background: var(--bg-elevated);
+      box-shadow: none;
+      overflow: hidden;
+    }
+
+    .sidebar {
+      width: 270px;
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      padding: 14px 14px 16px;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 4px 4px 8px;
+    }
+
+    .brand-logo {
+      width: 32px;
+      height: 32px;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: white;
+      font-weight: 700;
+      font-size: 18px;
+      background: linear-gradient(135deg, #111827, #4b5563);
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.25);
+    }
+
+    .brand-main {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .brand-title {
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .sidebar-section-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: #9ca3af;
+      padding: 4px 2px 0;
+    }
+
+    .session-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 4px;
+      margin-bottom: 4px;
+    }
+
+    .btn {
+      border-radius: 999px;
+      border: 1px solid var(--border-subtle);
+      background: #f9fafb;
+      color: var(--text-secondary);
+      font-size: 12px;
+      padding: 6px 12px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .btn span.icon {
+      font-size: 13px;
+    }
+
+    .btn:hover {
+      border-color: var(--accent);
+      background: #ffffff;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+      transform: translateY(-0.5px);
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      box-shadow: none;
+      transform: none;
+    }
+
+    .btn-primary {
+      border-color: var(--accent);
+      background: var(--accent);
+      color: #ffffff;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12);
+    }
+
+    .btn-primary:hover {
+      filter: brightness(1.06);
+    }
+
+    .btn-xs {
+      padding: 4px 10px;
+      font-size: 11px;
+    }
+
+    .session-list {
+      flex: 1;
+      overflow-y: auto;
+      margin: 2px -2px 6px 0;
+      padding-right: 4px;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(148, 163, 184, 0.6) transparent;
+    }
+
+    .session-list::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    .session-list::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.6);
+      border-radius: 999px;
+    }
+
+    .session-item {
+      border-radius: 12px;
+      padding: 8px 10px;
+      margin-bottom: 4px;
+      font-size: 13px;
+      color: var(--text-secondary);
+      cursor: pointer;
+      border: 1px solid transparent;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      transition: all 0.16s ease;
+    }
+
+    .session-item:hover {
+      background: #f3f4f6;
+      border-color: var(--border-subtle);
+    }
+
+    .session-item.active {
+      background: #e5edff;
+      border-color: var(--accent);
+      color: var(--text-primary);
+      box-shadow: none;
+    }
+
+    .session-title {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .session-meta {
+      font-size: 10px;
+      color: #9ca3af;
+    }
+
+    .connection-card {
+      border-radius: 16px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-elevated-soft);
+      padding: 10px 10px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      box-shadow: none;
+    }
+
+    .connection-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .connection-title {
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    .connection-status-pill {
+      font-size: 11px;
+      border-radius: 999px;
+      padding: 2px 9px;
+      border: 1px solid var(--border-subtle);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: #ffffff;
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: #fecaca;
+      box-shadow: none;
+    }
+
+    .status-dot.connected {
+      background: #4ade80;
+      box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.35);
+    }
+
+    .status-dot.connecting {
+      background: #fde68a;
+      box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.4);
+    }
+
+    .connection-body {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .url-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .input {
+      flex: 1;
+      font-size: 12px;
+      padding: 7px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border-subtle);
+      background: #ffffff;
+      color: #111827;
+      outline: none;
+      transition: all 0.16s ease;
+    }
+
+    .input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.35);
+    }
+
+    .input::placeholder {
+      color: var(--text-muted);
+    }
+
+    .connection-hint {
+      font-size: 11px;
+      color: rgba(226, 232, 240, 0.8);
+    }
+
+    .main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      background: #f8f7f4;
+      padding: 14px 16px 16px;
+      gap: 10px;
+    }
+
+    .chat-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 4px 8px 10px;
+    }
+
+    .chat-title-block {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .chat-title {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    .chat-subtitle {
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .chat-meta-badge {
+      font-size: 11px;
+      border-radius: 999px;
+      padding: 3px 9px;
+      border: 1px solid var(--border-subtle);
+      background: #ffffff;
+      color: var(--text-muted);
+    }
+
+    .messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 8px 6px;
+      border-radius: 18px;
+      border: 1px solid var(--border-subtle);
+      background: #ffffff;
+      box-shadow: none;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(148, 163, 184, 0.6) transparent;
+    }
+
+    .messages::-webkit-scrollbar {
+      width: 8px;
+    }
+
+    .messages::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.6);
+      border-radius: 999px;
+    }
+
+    .message-row {
+      display: flex;
+      margin-bottom: 10px;
+    }
+
+    .message-row.user {
+      justify-content: flex-end;
+    }
+
+    .message-row.assistant {
+      justify-content: flex-start;
+    }
+
+    .message-avatar {
+      width: 26px;
+      height: 26px;
+      border-radius: 999px;
+      margin-right: 8px;
+      margin-top: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      background: #111827;
+      color: white;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.25);
+    }
+
+    .message-avatar.user-avatar {
+      background: #4b5563;
+    }
+
+    .message-bubble {
+      max-width: 680px;
+      padding: 10px 13px;
+      border-radius: 16px;
+      font-size: 14px;
+      line-height: 1.55;
+      position: relative;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-message-assistant);
+      color: var(--text-primary);
+    }
+
+    .message-row.user .message-bubble {
+      background: #2563eb;
+      border-color: #2563eb;
+      color: white;
+    }
+
+    .message-meta {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-bottom: 3px;
+    }
+
+    .message-row.user .message-meta {
+      color: rgba(226, 232, 240, 0.8);
+      text-align: right;
+    }
+
+    .message-content :is(p, ul, ol, pre) {
+      margin: 0 0 0.3rem;
+    }
+
+    .message-content pre {
+      background: #f3f4f6;
+      border-radius: 12px;
+      padding: 10px 12px;
+      border: 1px solid #e5e7eb;
+      overflow-x: auto;
+      font-size: 12px;
+      color: #111827;
+    }
+
+    .message-content code {
+      background: #eef2ff;
+      padding: 2px 5px;
+      border-radius: 6px;
+      border: 1px solid #e5e7eb;
+      font-size: 12px;
+      color: #111827;
+    }
+
+    .message-content pre code {
+      background: transparent;
+      border: none;
+      padding: 0;
+      color: inherit;
+      font-size: 12px;
+      line-height: 1.55;
+    }
+
+    .message-content a {
+      color: var(--accent-strong);
+      text-decoration: none;
+      border-bottom: 1px solid rgba(37, 99, 235, 0.25);
+    }
+
+    .message-content a:hover {
+      border-bottom-color: rgba(37, 99, 235, 0.6);
+    }
+
+    .message-row.user .message-content a {
+      color: #ffffff;
+      border-bottom-color: rgba(255, 255, 255, 0.5);
+    }
+
+    .message-row.user .message-content a:hover {
+      border-bottom-color: #ffffff;
+    }
+
+    .message-content blockquote {
+      margin: 0.4rem 0;
+      padding: 0.2rem 0 0.2rem 0.85rem;
+      border-left: 3px solid #e5e7eb;
+      color: #374151;
+    }
+
+    .message-content hr {
+      border: none;
+      border-top: 1px solid #e5e7eb;
+      margin: 0.6rem 0;
+    }
+
+    .message-content table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 0.4rem 0 0.6rem;
+      font-size: 13px;
+      background: #ffffff;
+      border: 1px solid #e5e7eb;
+      border-radius: 12px;
+      overflow: hidden;
+      display: block;
+    }
+
+    .message-content thead {
+      background: #f9fafb;
+    }
+
+    .message-content th,
+    .message-content td {
+      padding: 8px 10px;
+      border-bottom: 1px solid #e5e7eb;
+      vertical-align: top;
+      white-space: nowrap;
+    }
+
+    .message-content tr:last-child td {
+      border-bottom: none;
+    }
+
+    .message-content td:last-child,
+    .message-content th:last-child {
+      white-space: normal;
+    }
+
+    .empty-state {
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 10px;
+      color: var(--text-secondary);
+      text-align: center;
+    }
+
+    .empty-pill {
+      font-size: 11px;
+      border-radius: 999px;
+      padding: 4px 10px;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid rgba(148, 163, 184, 0.6);
+    }
+
+    .empty-title {
+      font-size: 16px;
+      font-weight: 600;
+    }
+
+    .empty-desc {
+      font-size: 13px;
+      max-width: 320px;
+    }
+
+    .composer {
+      padding-top: 4px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .composer-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--text-muted);
+      padding: 0 2px;
+    }
+
+    .composer-main {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      border-radius: 20px;
+      padding: 8px 12px;
+      background: #ffffff;
+      border: 1px solid var(--border-subtle);
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+      min-height: 48px;
+    }
+
+    .composer-middle {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .composer-textarea {
+      display: block;
+      width: 100%;
+      border-radius: 0;
+      border: none;
+      resize: none;
+      background: transparent;
+      color: var(--text-primary);
+      font-size: 14px;
+      line-height: 1.5;
+      max-height: 200px;
+      min-height: 24px;
+      height: 24px;
+      padding: 2px 0;
+      outline: none;
+      overflow-y: hidden;
+      box-sizing: border-box;
+      margin: 0;
+    }
+
+    .composer-textarea.scrolling {
+      overflow-y: auto;
+    }
+
+    .composer-textarea::placeholder {
+      color: var(--text-muted);
+    }
+
+    .btn-send {
+      border-radius: 999px;
+      border: none;
+      background: #111827;
+      color: white;
+      padding: 10px 14px;
+      font-size: 13px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      box-shadow:
+        0 0 0 1px rgba(15, 23, 42, 0.9),
+        0 10px 30px rgba(15, 23, 42, 0.95);
+      transition: all 0.16s ease;
+      min-width: 80px;
+    }
+
+    .btn-send:hover {
+      transform: translateY(-1px);
+      filter: brightness(1.06);
+    }
+
+    .btn-send:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      transform: none;
+      box-shadow: none;
+    }
+
+    .composer-attach {
+      border: none;
+      background: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      padding: 6px;
+      border-radius: 8px;
+      font-size: 18px;
+      line-height: 1;
+      transition: all 0.15s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .composer-attach:hover {
+      color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .composer-attach:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .file-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 2px 0;
+      max-height: 120px;
+      overflow-y: auto;
+      margin-bottom: 4px;
+    }
+
+    .file-chips:empty {
+      display: none;
+    }
+
+    .file-chip {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 8px 4px 10px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      border: 1px solid rgba(37, 99, 235, 0.15);
+      font-size: 12px;
+      color: var(--text-secondary);
+      max-width: 200px;
+      animation: chipIn 0.15s ease;
+      cursor: default;
+    }
+
+    .image-modal {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(0, 0, 0, 0.7);
+      backdrop-filter: blur(4px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      opacity: 0;
+      visibility: hidden;
+      transition: all 0.2s ease;
+      cursor: pointer;
+    }
+
+    .image-modal.show {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    .image-modal-content {
+      max-width: 90%;
+      max-height: 90%;
+      position: relative;
+    }
+
+    .image-modal-content img {
+      max-width: 100%;
+      max-height: 100%;
+      border-radius: 8px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+      display: block;
+    }
+
+    .image-modal-close {
+      position: absolute;
+      top: -40px;
+      right: 0;
+      color: white;
+      font-size: 30px;
+      background: none;
+      border: none;
+      cursor: pointer;
+    }
+
+    @keyframes chipIn {
+
+      from {
+        opacity: 0;
+        transform: scale(0.92);
+      }
+
+      to {
+        opacity: 1;
+        transform: scale(1);
+      }
+    }
+
+    .file-chip-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .file-chip-size {
+      color: var(--text-muted);
+      font-size: 11px;
+      flex-shrink: 0;
+    }
+
+    .file-chip-remove {
+      border: none;
+      background: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 13px;
+      padding: 0 2px;
+      line-height: 1;
+      border-radius: 4px;
+      flex-shrink: 0;
+    }
+
+    .file-chip-remove:hover {
+      color: var(--danger);
+      background: rgba(220, 75, 65, 0.08);
+    }
+
+    .file-chip-thumb {
+      width: 20px;
+      height: 20px;
+      border-radius: 4px;
+      object-fit: cover;
+      background: #eee;
+      flex-shrink: 0;
+    }
+
+    .msg-files {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-top: 4px;
+    }
+
+    .msg-file-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: rgba(0, 0, 0, 0.04);
+      color: var(--text-secondary);
+    }
+
+    .message-row.user .msg-file-tag {
+      background: rgba(255, 255, 255, 0.15);
+      color: rgba(255, 255, 255, 0.85);
+    }
+
+    .composer-uploading {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--accent);
+      padding: 4px 8px;
+    }
+
+    .composer-uploading.active {
+      display: flex;
+    }
+
+    .upload-spinner {
+      width: 14px;
+      height: 14px;
+      border: 2px solid rgba(37, 99, 235, 0.2);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.6s linear infinite;
+    }
+
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    @media (max-width: 960px) {
+      .layout {
+        margin: 0;
+        border-radius: 0;
+        max-width: none;
+      }
+    }
+
+    @media (max-width: 720px) {
+      .layout {
+        flex-direction: column;
+      }
+
+      .sidebar {
+        width: 100%;
+        border-right: none;
+        border-bottom: 1px solid rgba(30, 64, 175, 0.7);
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">P</div>
+        <div class="brand-main">
+          <div class="brand-title">PicoClaw Web</div>
+          <div class="brand-sub">本地 Gateway · WebSocket</div>
+        </div>
+      </div>
+
+      <div class="sidebar-section-label">会话</div>
+      <div class="session-toolbar">
+        <button class="btn btn-xs btn-primary" id="btnNewChat">
+          <span class="icon">＋</span>
+          <span>新建会话</span>
+        </button>
+        <button class="btn btn-xs" id="btnClearAll">
+          <span>清空</span>
+        </button>
+      </div>
+
+      <div class="session-list" id="sessionList"></div>
+
+      <div class="sidebar-section-label">连接</div>
+      <div class="connection-card">
+        <div class="connection-header">
+          <div class="connection-title">WebSocket 连接</div>
+          <div class="connection-status-pill" id="connStatusPill">
+            <span class="status-dot" id="connDot"></span>
+            <span id="connText">未连接</span>
+          </div>
+        </div>
+        <div class="connection-body">
+          <div class="url-row">
+            <input id="wsUrl" class="input" type="text" placeholder="ws://127.0.0.1:18790/ws" />
+            <button class="btn btn-xs" id="btnConnect">
+              <span id="btnConnectLabel">连接</span>
+            </button>
+          </div>
+          <div class="connection-hint">
+            使用 PicoClaw 的 <code style="font-size:11px;">httpapi</code> 通道，
+            本页面只在浏览器本地保存会话记录。
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="chat-header">
+        <div class="chat-title-block">
+          <div class="chat-title" id="chatTitle">新会话</div>
+          <div class="chat-subtitle">左侧可以管理多会话，底部输入问题并回车发送。</div>
+        </div>
+        <div class="chat-meta-badge" id="chatMeta">HTTP API · channel = httpapi</div>
+      </header>
+
+      <section class="messages" id="messages">
+        <div class="empty-state" id="emptyState">
+          <div class="empty-pill">PicoClaw Gateway 已连接后即可开始对话</div>
+          <div class="empty-title">准备好开始一个新的想法</div>
+          <div class="empty-desc">
+            在下方输入框里键入你的问题，例如：
+            “帮我把这一段 shell 日志解析一下”。
+          </div>
+        </div>
+      </section>
+
+      <section class="composer">
+        <div class="composer-top">
+          <div>按 Enter 发送，Shift + Enter 换行</div>
+          <div id="composerHint">未连接 WebSocket</div>
+        </div>
+        <div class="composer-main">
+          <input type="file" id="fileInput" multiple style="display:none" />
+          <button class="composer-attach" id="btnAttach" title="上传文件" disabled>
+            📎
+          </button>
+          <div class="composer-middle">
+            <div class="file-chips" id="fileChips"></div>
+            <div class="composer-uploading" id="uploadingIndicator">
+              <div class="upload-spinner"></div>
+              <span>正在上传文件…</span>
+            </div>
+            <textarea id="input" class="composer-textarea" rows="1" placeholder="向本地 PicoClaw 提问，例如：帮我分析日志 / 生成脚本…"
+              disabled></textarea>
+          </div>
+          <button class="btn-send" id="btnSend" disabled>
+            <span>发送</span>
+            <span class="icon">⮞</span>
+          </button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="image-modal" id="imageModal">
+    <div class="image-modal-content" id="imageModalContent">
+      <button class="image-modal-close">×</button>
+      <img src="" alt="Preview" id="modalImg" />
+    </div>
+  </div>
+
+  <script>
+    const defaultWsUrl = 'ws://127.0.0.1:18790/ws';
+
+    const sessionStorageKey = 'pc_ws_sessions_v1';
+    const wsUrlStorageKey = 'pc_ws_url';
+
+    let sessions = JSON.parse(localStorage.getItem(sessionStorageKey) || '{}');
+    let currentId = null;
+    let ws = null;
+
+    const sessionListEl = document.getElementById('sessionList');
+    const messagesEl = document.getElementById('messages');
+    const emptyStateEl = document.getElementById('emptyState');
+    const inputEl = document.getElementById('input');
+    const btnSend = document.getElementById('btnSend');
+    const wsUrlInput = document.getElementById('wsUrl');
+    const btnConnect = document.getElementById('btnConnect');
+    const btnConnectLabel = document.getElementById('btnConnectLabel');
+    const connDot = document.getElementById('connDot');
+    const connText = document.getElementById('connText');
+    const composerHint = document.getElementById('composerHint');
+    const chatTitle = document.getElementById('chatTitle');
+    const btnNewChat = document.getElementById('btnNewChat');
+    const btnClearAll = document.getElementById('btnClearAll');
+    const fileInput = document.getElementById('fileInput');
+    const btnAttach = document.getElementById('btnAttach');
+    const fileChipsEl = document.getElementById('fileChips');
+    const uploadingIndicator = document.getElementById('uploadingIndicator');
+    const imageModal = document.getElementById('imageModal');
+    const modalImg = document.getElementById('modalImg');
+
+    // Pending files to upload
+    let pendingFiles = [];
+
+    wsUrlInput.value = localStorage.getItem(wsUrlStorageKey) || defaultWsUrl;
+
+    function saveSessions() {
+      localStorage.setItem(sessionStorageKey, JSON.stringify(sessions));
+    }
+
+    function buildTitleFromMessages(msgs) {
+      const firstUser = msgs.find(m => m.role === 'user');
+      if (!firstUser || !firstUser.content) return '新会话';
+      const text = firstUser.content.replace(/\s+/g, ' ').trim();
+      if (!text) return '新会话';
+      return text.length > 24 ? text.slice(0, 24) + '…' : text;
+    }
+
+    function ensureCurrentSession() {
+      if (currentId && sessions[currentId]) return;
+      const ids = Object.keys(sessions);
+      if (ids.length) {
+        currentId = ids[0];
+        return;
+      }
+      const id = 'session_' + Date.now();
+      sessions[id] = { id, messages: [] };
+      currentId = id;
+      saveSessions();
+    }
+
+    function renderSessionList() {
+      sessionListEl.innerHTML = '';
+      const ids = Object.keys(sessions).sort((a, b) => (a < b ? 1 : -1));
+      if (!ids.length) {
+        const empty = document.createElement('div');
+        empty.style.fontSize = '12px';
+        empty.style.color = '#9ca3af';
+        empty.style.padding = '4px 4px 8px';
+        empty.textContent = '暂无会话，点击上方“新建会话”。';
+        sessionListEl.appendChild(empty);
+        chatTitle.textContent = '新会话';
+        return;
+      }
+      ids.forEach(id => {
+        const session = sessions[id];
+        const item = document.createElement('div');
+        item.className = 'session-item' + (id === currentId ? ' active' : '');
+        const title = document.createElement('div');
+        title.className = 'session-title';
+        title.textContent = buildTitleFromMessages(session.messages || []);
+        const meta = document.createElement('div');
+        meta.className = 'session-meta';
+        meta.textContent = session.messages && session.messages.length
+          ? session.messages.length + ' 条消息'
+          : '空会话';
+        const left = document.createElement('div');
+        left.style.display = 'flex';
+        left.style.flexDirection = 'column';
+        left.style.gap = '2px';
+        left.appendChild(title);
+        left.appendChild(meta);
+        const dot = document.createElement('div');
+        dot.style.width = '6px';
+        dot.style.height = '6px';
+        dot.style.borderRadius = '999px';
+        dot.style.background = id === currentId ? '#a5b4fc' : '#6b7280';
+        dot.style.flexShrink = '0';
+        item.appendChild(left);
+        item.appendChild(dot);
+        item.onclick = () => {
+          currentId = id;
+          renderSessionList();
+          renderMessages();
+        };
+        sessionListEl.appendChild(item);
+      });
+    }
+
+    function renderMessages() {
+      messagesEl.innerHTML = '';
+      ensureCurrentSession();
+      const session = sessions[currentId];
+      const msgs = session.messages || [];
+      chatTitle.textContent = buildTitleFromMessages(msgs);
+
+      if (!msgs.length) {
+        emptyStateEl.style.display = 'flex';
+        messagesEl.appendChild(emptyStateEl);
+        return;
+      }
+      emptyStateEl.style.display = 'none';
+
+      msgs.forEach(m => {
+        const row = document.createElement('div');
+        row.className = 'message-row ' + (m.role === 'user' ? 'user' : 'assistant');
+
+        if (m.role === 'assistant') {
+          const avatar = document.createElement('div');
+          avatar.className = 'message-avatar';
+          avatar.textContent = 'P';
+          row.appendChild(avatar);
+        }
+
+        const bubble = document.createElement('div');
+        bubble.className = 'message-bubble';
+
+        const meta = document.createElement('div');
+        meta.className = 'message-meta';
+        meta.textContent = m.role === 'user' ? '你' : 'PicoClaw';
+
+        const content = document.createElement('div');
+        content.className = 'message-content';
+        try {
+          const html = typeof marked !== 'undefined'
+            ? marked.parse(m.content || '')
+            : (m.content || '');
+          content.innerHTML = html;
+        } catch (_) {
+          content.textContent = m.content || '';
+        }
+
+        bubble.appendChild(meta);
+        bubble.appendChild(content);
+
+        // Show file attachments if any
+        if (m.files && m.files.length > 0) {
+          const filesDiv = document.createElement('div');
+          filesDiv.className = 'msg-files';
+          m.files.forEach(f => {
+            const tag = document.createElement('span');
+            tag.className = 'msg-file-tag';
+            tag.textContent = '📎 ' + f.name;
+            filesDiv.appendChild(tag);
+          });
+          bubble.appendChild(filesDiv);
+        }
+
+        row.appendChild(bubble);
+
+        if (m.role === 'user') {
+          const avatar = document.createElement('div');
+          avatar.className = 'message-avatar user-avatar';
+          avatar.textContent = '你';
+          row.appendChild(avatar);
+        }
+
+        messagesEl.appendChild(row);
+      });
+
+      if (window.hljs) {
+        messagesEl.querySelectorAll('pre code').forEach(block => window.hljs.highlightElement(block));
+      }
+
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function setConnState(state, text) {
+      connDot.classList.remove('connected', 'connecting');
+      if (state === 'connected') connDot.classList.add('connected');
+      if (state === 'connecting') connDot.classList.add('connecting');
+      connText.textContent = text;
+      if (state === 'connected') {
+        composerHint.textContent = '已连接 WebSocket，按 Enter 发送消息。';
+        inputEl.disabled = false;
+        btnSend.disabled = false;
+        btnAttach.disabled = false;
+        btnConnectLabel.textContent = '断开';
+      } else if (state === 'connecting') {
+        composerHint.textContent = '正在连接 WebSocket…';
+        inputEl.disabled = true;
+        btnSend.disabled = true;
+        btnAttach.disabled = true;
+        btnConnectLabel.textContent = '连接中…';
+      } else {
+        composerHint.textContent = '未连接 WebSocket';
+        inputEl.disabled = true;
+        btnSend.disabled = true;
+        btnAttach.disabled = true;
+        btnConnectLabel.textContent = '连接';
+      }
+    }
+
+    function connectWs() {
+      const url = (wsUrlInput.value || defaultWsUrl).trim();
+      if (!url) return;
+
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.close();
+        return;
+      }
+
+      setConnState('connecting', '连接中…');
+      btnConnect.disabled = true;
+
+      try {
+        ws = new WebSocket(url);
+        ws.onopen = () => {
+          setConnState('connected', '已连接');
+          btnConnect.disabled = false;
+          localStorage.setItem(wsUrlStorageKey, url);
+        };
+        ws.onclose = () => {
+          setConnState('disconnected', '未连接');
+          btnConnect.disabled = false;
+        };
+        ws.onerror = () => {
+          setConnState('disconnected', '连接错误');
+          btnConnect.disabled = false;
+        };
+        ws.onmessage = (ev) => {
+          try {
+            const data = JSON.parse(ev.data);
+            const targetSessionId = data.session_id || currentId;
+            if (!targetSessionId) return;
+            if (!sessions[targetSessionId]) {
+              sessions[targetSessionId] = { id: targetSessionId, messages: [] };
+            }
+            const content = data.error
+              ? '**[Error]** ' + data.error
+              : (data.answer || '');
+            sessions[targetSessionId].messages.push({ role: 'assistant', content });
+            saveSessions();
+            renderSessionList();
+            if (targetSessionId === currentId) {
+              renderMessages();
+            }
+          } catch (e) {
+            if (!currentId || !sessions[currentId]) return;
+            sessions[currentId].messages.push({
+              role: 'assistant',
+              content: '**[Error]** 无效回复',
+            });
+            saveSessions();
+            renderMessages();
+          }
+        };
+      } catch (e) {
+        setConnState('disconnected', '错误: ' + e.message);
+        btnConnect.disabled = false;
+      }
+    }
+
+    btnConnect.addEventListener('click', () => {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.close();
+      } else {
+        connectWs();
+      }
+    });
+
+    btnNewChat.addEventListener('click', () => {
+      const id = 'session_' + Date.now();
+      sessions[id] = { id, messages: [] };
+      currentId = id;
+      saveSessions();
+      renderSessionList();
+      renderMessages();
+      inputEl.focus();
+    });
+
+    btnClearAll.addEventListener('click', () => {
+      if (!confirm('确定要清空所有本地会话吗？这不会影响服务器端数据。')) return;
+      sessions = {};
+      currentId = null;
+      saveSessions();
+      renderSessionList();
+      renderMessages();
+    });
+
+    function sendMessage() {
+      const text = (inputEl.value || '').trim();
+      if (!text && pendingFiles.length === 0) return;
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        composerHint.textContent = '尚未连接 WebSocket，无法发送。';
+        return;
+      }
+
+      ensureCurrentSession();
+
+      // Build file metadata for display
+      const fileMeta = pendingFiles.map(f => ({ name: f.name, size: f.size }));
+
+      const session = sessions[currentId];
+      session.messages.push({ role: 'user', content: text || '(文件上传)', files: fileMeta.length > 0 ? fileMeta : undefined });
+      const msgText = text;
+      const msgFiles = [...pendingFiles];
+
+      // Clear input immediately for responsiveness
+      inputEl.value = '';
+      autoResizeInput();
+      pendingFiles = [];
+      renderFileChips();
+      saveSessions();
+      renderSessionList();
+      renderMessages();
+
+      if (msgFiles.length > 0) {
+        // Upload files first, then send WS message with media refs
+        uploadAndSend(msgText, msgFiles);
+      } else {
+        ws.send(JSON.stringify({
+          text: msgText,
+          session_id: currentId,
+          chat_id: currentId,
+          channel: 'httpapi',
+        }));
+      }
+    }
+
+    async function uploadAndSend(text, files) {
+      uploadingIndicator.classList.add('active');
+      btnSend.disabled = true;
+
+      try {
+        // Build upload URL based on WS URL
+        const wsUrl = (wsUrlInput.value || defaultWsUrl).trim();
+        const uploadUrl = wsUrl.replace(/\/ws$/, '/api/upload').replace(/^ws/, 'http');
+
+        const formData = new FormData();
+        files.forEach(f => formData.append('file', f));
+
+        const resp = await fetch(uploadUrl, {
+          method: 'POST',
+          body: formData,
+        });
+
+        if (!resp.ok) {
+          const errData = await resp.json().catch(() => ({}));
+          throw new Error(errData.error || `Upload failed (${resp.status})`);
+        }
+
+        const data = await resp.json();
+        const refs = data.refs || [];
+
+        // Send WS message with media refs
+        ws.send(JSON.stringify({
+          text: text || '请查看上传的文件',
+          session_id: currentId,
+          chat_id: currentId,
+          channel: 'httpapi',
+          media: refs,
+        }));
+      } catch (err) {
+        // Show error as assistant message
+        const session = sessions[currentId];
+        if (session) {
+          session.messages.push({
+            role: 'assistant',
+            content: `**[上传失败]** ${err.message}`,
+          });
+          saveSessions();
+          renderMessages();
+        }
+      } finally {
+        uploadingIndicator.classList.remove('active');
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          btnSend.disabled = false;
+        }
+      }
+    }
+
+    // ---- File picker logic ----
+    btnAttach.addEventListener('click', () => {
+      fileInput.click();
+    });
+
+    fileInput.addEventListener('change', () => {
+      const newFiles = Array.from(fileInput.files || []);
+      newFiles.forEach(f => {
+        // Avoid duplicates by name+size
+        if (!pendingFiles.some(p => p.name === f.name && p.size === f.size)) {
+          pendingFiles.push(f);
+        }
+      });
+      fileInput.value = ''; // reset so same file can be re-selected
+      renderFileChips();
+    });
+
+    function formatFileSize(bytes) {
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+      return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+
+    // Track object URLs for revocation
+    let activeObjectUrls = [];
+
+    function renderFileChips() {
+      // Cleanup old object URLs
+      activeObjectUrls.forEach(url => URL.revokeObjectURL(url));
+      activeObjectUrls = [];
+
+      fileChipsEl.innerHTML = '';
+      pendingFiles.forEach((f, i) => {
+        const chip = document.createElement('div');
+        chip.className = 'file-chip';
+        // Add cursor pointer for images to indicate clickability
+        if (f.type && f.type.startsWith('image/')) {
+          chip.style.cursor = 'pointer';
+        }
+
+        // Add tiny thumbnail if it's an image
+        if (f.type && f.type.startsWith('image/')) {
+          const thumb = document.createElement('img');
+          thumb.className = 'file-chip-thumb';
+          const url = URL.createObjectURL(f);
+          activeObjectUrls.push(url);
+          thumb.src = url;
+          chip.appendChild(thumb);
+
+          // Click to enlarge (Claude-like)
+          chip.addEventListener('click', (e) => {
+            // Only enlarge if not clicking the remove button
+            if (e.target.className !== 'file-chip-remove') {
+              modalImg.src = url;
+              imageModal.classList.add('show');
+            }
+          });
+        }
+
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'file-chip-name';
+        nameSpan.textContent = f.name;
+
+        const sizeSpan = document.createElement('span');
+        sizeSpan.className = 'file-chip-size';
+        sizeSpan.textContent = formatFileSize(f.size);
+
+        const removeBtn = document.createElement('button');
+        removeBtn.className = 'file-chip-remove';
+        removeBtn.textContent = '✕';
+        removeBtn.onclick = (e) => {
+          e.stopPropagation();
+          pendingFiles.splice(i, 1);
+          renderFileChips();
+        };
+
+        chip.appendChild(nameSpan);
+        chip.appendChild(sizeSpan);
+        chip.appendChild(removeBtn);
+
+        fileChipsEl.appendChild(chip);
+      });
+    }
+
+    // ---- Image Preview Modal logic ----
+    imageModal.addEventListener('click', () => {
+      imageModal.classList.remove('show');
+      // Briefly wait for fade out before clearing src to prevent flicker
+      setTimeout(() => { if (!imageModal.classList.contains('show')) modalImg.src = ''; }, 200);
+    });
+
+    // ---- Clipboard paste logic ----
+    inputEl.addEventListener('paste', (e) => {
+      if (!e.clipboardData || !e.clipboardData.items) return;
+
+      let filesAdded = false;
+      for (const item of e.clipboardData.items) {
+        if (item.kind === 'file') {
+          const file = item.getAsFile();
+          if (file) {
+            // Give pasted files a unique name if they don't have a good one
+            let fileName = file.name;
+            if (fileName === 'image.png' || fileName === 'blob') {
+              fileName = `paste_${new Date().getTime()}.${file.type.split('/')[1] || 'png'}`;
+              // Recreate file with new name but same content
+              const newFile = new File([file], fileName, { type: file.type });
+              if (!pendingFiles.some(p => p.name === newFile.name && p.size === newFile.size)) {
+                pendingFiles.push(newFile);
+                filesAdded = true;
+              }
+            } else {
+              if (!pendingFiles.some(p => p.name === file.name && p.size === file.size)) {
+                pendingFiles.push(file);
+                filesAdded = true;
+              }
+            }
+          }
+        }
+      }
+
+      if (filesAdded) {
+        renderFileChips();
+        // Don't prevent default so text can still be pasted alongside images
+      }
+    });
+
+    btnSend.addEventListener('click', sendMessage);
+
+    // 输入框自动增高：随内容增大到一定高度，超过后内部滚动
+    function autoResizeInput() {
+      if (!inputEl) return;
+      inputEl.style.height = '1px'; // Force shrink to calculate scrollHeight
+      const max = 200;
+      const scrollH = inputEl.scrollHeight;
+      const newH = Math.min(scrollH, max);
+      inputEl.style.height = newH + 'px';
+
+      if (scrollH > max) {
+        inputEl.classList.add('scrolling');
+      } else {
+        inputEl.classList.remove('scrolling');
+        inputEl.scrollTop = 0;
+      }
+    }
+
+    inputEl.addEventListener('input', autoResizeInput);
+
+    inputEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+      }
+    });
+
+    ensureCurrentSession();
+    renderSessionList();
+    renderMessages();
+
+    // 自动尝试使用当前地址建立 WebSocket 连接（刷新页面后免手动点击）
+    if (wsUrlInput.value) {
+      setTimeout(() => {
+        connectWs();
+      }, 100);
+    }
+  </script>
+</body>
+
+</html>

@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>PicoClaw Chat (WebSocket)</title>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/highlight.js/lib/common.min.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js/styles/github-dark.css">
+  <style>
+    body { margin: 0; font-family: system-ui; background: #0f172a; color: white; display: flex; height: 100vh; }
+    #sidebar { width: 260px; background: #020617; padding: 10px; overflow: auto; }
+    #sidebar .conn { padding: 8px 10px; margin-bottom: 10px; border-radius: 6px; font-size: 13px; }
+    #sidebar .conn.connected { background: #14532d; color: #86efac; }
+    #sidebar .conn.disconnected { background: #451a03; color: #fdba74; }
+    #sidebar .conn.error { background: #450a0a; color: #fca5a5; }
+    #chatlist div { padding: 10px; cursor: pointer; border-radius: 6px; }
+    #chatlist div:hover { background: #1e293b; }
+    #main { flex: 1; display: flex; flex-direction: column; }
+    #messages { flex: 1; overflow: auto; padding: 20px; }
+    .msg { margin-bottom: 18px; max-width: 800px; }
+    .user { text-align: right; }
+    .bubble { display: inline-block; padding: 12px; border-radius: 10px; background: #1e293b; }
+    .user .bubble { background: #2563eb; color: white; } /* Default text color */
+
+    /* Override the color of inline code blocks (from marked.js) within the user bubble */
+    .user .bubble code {
+      color: white !important; /* Ensure text is white */
+      background-color: #1e40af !important; /* Add a slightly darker background for contrast */
+      padding: 0.2em 0.4em;
+      border-radius: 3px;
+      font-size: 85%;
+    }
+
+    /* Ensure actual links are also white and underlined */
+    .user .bubble a {
+      color: white !important;
+      text-decoration: underline !important;
+    }
+    #inputbar { display: flex; padding: 10px; background: #020617; gap: 8px; align-items: flex-start; }
+    #inputbar textarea {
+      flex: 1;
+      padding: 12px;
+      background: #1e293b;
+      border: none;
+      color: white;
+      border-radius: 6px;
+      resize: none;
+      overflow-y: hidden;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      font-size: 1rem;
+      line-height: 1.5;
+      max-height: 200px;
+    }
+    #inputbar button { padding: 10px 16px; background: #3b82f6; border: none; color: white; border-radius: 6px; cursor: pointer; height: 45px; }
+    #inputbar button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .url-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .url-row input { flex: 1; padding: 8px; background: #1e293b; border: none; color: white; border-radius: 6px; font-size: 13px; }
+    .url-row input::placeholder { color: #64748b; }
+  </style>
+</head>
+<body>
+  <div id="sidebar">
+    <div class="conn disconnected" id="connStatus">未连接</div>
+    <div class="url-row">
+      <input type="text" id="wsUrl" placeholder="ws://127.0.0.1:18790/ws" title="PicoClaw Gateway WebSocket 地址">
+      <button type="button" id="btnConnect">连接</button>
+    </div>
+    <button type="button" onclick="newChat()">+ 新会话</button>
+    <div id="chatlist"></div>
+  </div>
+  <div id="main">
+    <div id="messages"></div>
+    <div id="inputbar">
+      <textarea id="input" placeholder="输入消息… (Shift+Enter 换行)" disabled rows="1"></textarea>
+      <button type="button" id="btnSend" onclick="send()" disabled>发送</button>
+    </div>
+  </div>
+  <script>
+    let sessions = JSON.parse(localStorage.getItem('ws_sessions') || '{}');
+    let current = null;
+    let ws = null;
+
+    const connStatus = document.getElementById('connStatus');
+    const wsUrlInput = document.getElementById('wsUrl');
+    const btnConnect = document.getElementById('btnConnect');
+    const inputEl = document.getElementById('input');
+    const btnSend = document.getElementById('btnSend');
+
+    const defaultWsUrl = 'ws://127.0.0.1:18790/ws';
+    if (!localStorage.getItem('picoclaw_ws_url')) {
+      wsUrlInput.value = defaultWsUrl;
+    } else {
+      wsUrlInput.value = localStorage.getItem('picoclaw_ws_url');
+    }
+
+    function setConnState(state, text) {
+      connStatus.className = 'conn ' + state;
+      connStatus.textContent = text || state;
+    }
+
+    function connect() {
+      const url = (wsUrlInput.value || defaultWsUrl).trim();
+      if (!url) return;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.close();
+      }
+      setConnState('disconnected', '连接中…');
+      btnConnect.disabled = true;
+      try {
+        ws = new WebSocket(url);
+        ws.onopen = () => {
+          setConnState('connected', '已连接');
+          btnConnect.disabled = false;
+          inputEl.disabled = false;
+          btnSend.disabled = false;
+          localStorage.setItem('picoclaw_ws_url', url);
+        };
+        ws.onclose = () => {
+          setConnState('disconnected', '未连接');
+          btnConnect.disabled = false;
+          inputEl.disabled = true;
+          btnSend.disabled = true;
+        };
+        ws.onerror = () => {
+          setConnState('error', '连接错误');
+        };
+        ws.onmessage = (ev) => {
+          try {
+            const data = JSON.parse(ev.data);
+            if (!current || !sessions[current]) return;
+            const content = data.error ? '**[Error]** ' + data.error : (data.answer || '');
+            sessions[current].messages.push({ role: 'assistant', content });
+            save();
+            renderChat();
+          } catch (e) {
+            if (current && sessions[current]) {
+              sessions[current].messages.push({ role: 'assistant', content: '**[Error]** 无效回复' });
+              save();
+              renderChat();
+            }
+          }
+        };
+      } catch (e) {
+        setConnState('error', '错误: ' + e.message);
+        btnConnect.disabled = false;
+      }
+    }
+
+    btnConnect.addEventListener('click', connect);
+
+    function save() {
+      localStorage.setItem('ws_sessions', JSON.stringify(sessions));
+    }
+
+    function newChat() {
+      const id = 'session_' + Date.now();
+      sessions[id] = { messages: [] };
+      current = id;
+      save();
+      renderList();
+      renderChat();
+    }
+
+    function renderList() {
+      const list = document.getElementById('chatlist');
+      list.innerHTML = '';
+      for (const id in sessions) {
+        const d = document.createElement('div');
+        d.textContent = id;
+        d.onclick = () => { current = id; renderChat(); };
+        list.appendChild(d);
+      }
+    }
+
+    function renderChat() {
+      const box = document.getElementById('messages');
+      box.innerHTML = '';
+      if (!current || !sessions[current]) return;
+      const msgs = sessions[current].messages;
+      msgs.forEach(m => {
+        const div = document.createElement('div');
+        div.className = 'msg ' + m.role;
+        const bubble = document.createElement('div');
+        bubble.className = 'bubble';
+        bubble.innerHTML = typeof marked !== 'undefined' ? marked.parse(m.content) : m.content;
+        div.appendChild(bubble);
+        box.appendChild(div);
+      });
+      box.scrollTop = box.scrollHeight;
+      if (window.hljs) {
+        box.querySelectorAll('pre code').forEach(block => window.hljs.highlightElement(block));
+      }
+    }
+
+    function send() {
+      const text = inputEl.value.trim();
+      if (!text) return;
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        return;
+      }
+      if (!current || !sessions[current]) {
+        if (Object.keys(sessions).length) {
+          current = Object.keys(sessions)[0];
+        } else {
+          newChat();
+        }
+      }
+      inputEl.value = '';
+      inputEl.style.height = 'auto';
+      sessions[current].messages.push({ role: 'user', content: text });
+      save();
+      renderChat();
+      ws.send(JSON.stringify({ text, session_id: current, chat_id: current, channel: 'httpapi' }));
+    }
+
+    inputEl.addEventListener('input', () => {
+      inputEl.style.height = 'auto';
+      inputEl.style.height = (inputEl.scrollHeight) + 'px';
+    });
+
+    inputEl.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        send();
+      }
+    });
+
+    if (Object.keys(sessions).length === 0) {
+      newChat();
+    } else {
+      current = Object.keys(sessions)[0];
+      renderList();
+      renderChat();
+    }
+  </script>
+</body>
+</html>

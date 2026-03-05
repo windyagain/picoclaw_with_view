@@ -1,0 +1,19 @@
+version: "3"
+
+services:
+
+  webui:
+    image: node:20
+    working_dir: /app
+    volumes:
+      - .:/app
+    environment:
+      # 容器內要連到宿主機上跑的 PicoClaw
+      # 這裡假設你在本機用 18790 埠跑 HTTP API
+      - PICOCLAW_BASE_URL=http://host.docker.internal:18790
+      - PORT=3000
+    command: >
+      sh -c "npm install &&
+             node server.js"
+    ports:
+      - "3000:3000"
